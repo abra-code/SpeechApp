@@ -663,8 +663,10 @@ benchmark_progress_text() {   # $1 = pane dir, $2 = cell name
 # --- the tab -------------------------------------------------------------------------------------
 
 # The poller's first job for the tab, once the model list is read: the saved corpus, else the first
-# one on this Mac, else the first; the saved sample size; and the pickers.
+# one on this Mac, else the first; the saved sample size; and the pickers. Returns non-zero, and
+# makes nothing, when the spool is gone (the window was closed during the poller's setup).
 setup_benchmark() {   # $1 = spool
+    [ -d "$1" ] || return 1
     use_pane benchmark
     local _pane="$1/benchmark"
     /bin/mkdir -p "$_pane"

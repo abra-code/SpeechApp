@@ -110,10 +110,9 @@ check "on its Recordings tab" "1" "$(itest_value "$second" "$TAB_VIEW")"
 check "and the handoff was used up" "" "$(itest_pasteboard SPEECH_OPEN_PATH)"
 
 section "Closing a window ends its poller and removes its spool"
-# Closed only once the window's poller has set the window up and entered its loop: the Benchmarks
-# tab's actions.sig is written on the loop's first tick. Closed sooner, the setup makes the spool's
-# benchmark folder again after speech.window.cancel removed the spool, and the poller then runs
-# until the app quits (a finding in Private/commit-notes-itest.md).
+# Closed once the window's poller has set the window up and entered its loop (the Benchmarks tab's
+# actions.sig is written on the loop's first tick), so this is the close from the loop; a close
+# during the setup has its own section below.
 wait_for_file "$SESSIONS/$second/benchmark/actions.sig" 30
 check "its poller finished its first pass first" "0" "$?"
 itest_close "$second" > /dev/null
@@ -146,6 +145,24 @@ check "Done fires speech.models.done" "speech.models.done" "$(itest_click "$mode
 itest_wait_idle
 wait_for_gone "$SESSIONS/$models" 10
 check "which closes the window, and speech.models.cancel removes its spool" "0" "$?"
+
+section "A window closed while its poller is still setting it up"
+# Closed as soon as the engine is idle, which is before the poller has read the catalog and filled
+# the pickers (a second or so). Wherever in the setup the close lands, the poller must end and the
+# setup must not make the spool again. 82-poller-close.test.sh pins the exact moments.
+before="$(itest_windows)"
+itest_run speech.new > /dev/null
+itest_wait_idle
+third="$(itest_new_window "$before")"
+check "speech.new opened a window" "yes" "$([ -n "$third" ] && printf yes || printf no)"
+check "closed before its poller's first pass" "no" \
+    "$([ -f "$SESSIONS/$third/benchmark/actions.sig" ] && printf yes || printf no)"
+itest_close "$third" > /dev/null
+itest_wait_idle
+# Past the whole setup: a poller that made the spool again would have done it by then.
+/bin/sleep 3
+check "the spool is gone and stays gone" "no" "$([ -e "$SESSIONS/$third" ] && printf yes || printf no)"
+check "no poller is left for it" "0" "$(/bin/ps -axo args= | /usr/bin/grep -F -- "$SESSIONS/$third" | /usr/bin/grep -c 'speech.poll.sh')"
 
 section "Quitting stops every poller and removes the sessions"
 wait_for_pollers 1 10

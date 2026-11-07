@@ -1,6 +1,6 @@
 # speech.poll.sh - the window poller, one per open window. Not an OMC command: speech.window.init
-# starts it with /bin/sh, and it runs until the window's spool directory disappears (window
-# closed, app quit) or the app itself is gone.
+# starts it with /bin/sh, and it runs until the window's spool is removed (window closed, app
+# quit; spool_open) or the app itself is gone.
 #   args: <window_uuid> <spool_dir>
 #
 # The first thing it does is read the catalog, so the window can appear before that work is
@@ -17,20 +17,32 @@
 
 window_uuid="$1"
 spool="$2"
-[ -n "$window_uuid" ] && [ -d "$spool" ] || exit 0
+[ -n "$window_uuid" ] && spool_open "$spool" || exit 0
 app_pid="${OMC_APP_PROCESS_ID:-}"
+
+# The window can be closed at any moment, its setup included: speech.window.cancel removes the
+# spool, app.pid with it. Then the poller says nothing more to the window and ends. A step that
+# ran after the removal may have made some of the spool's folders again (the length cache, a run
+# folder), so what is left of it without app.pid goes too. A poller whose app was killed keeps
+# the spool for the next launch's sweep.
+end_poller() {
+    spool_open "$spool" || /bin/rm -rf "$spool"
+    exit 0
+}
 
 # The value of models.changed is taken before the catalog is read, so a download that finishes
 # during the read still brings a second one.
 write_state "$spool/models.seen" "$(models_stamp)"
 load_models "$spool"
 load_status=$?
+spool_open "$spool" || end_poller
 if [ "$load_status" -ne 0 ]; then
     reason="$(/usr/bin/head -3 "$spool/catalog.err" 2>/dev/null)"
     for pane in live recordings benchmark; do
         use_pane "$pane"
         set_status "Could not read the model catalog: ${reason:-speech did not answer}"
     done
+    spool_open "$spool" || end_poller
     present_alert "Could not read the model catalog" "${reason:-The speech tool inside Speech.app did not answer. Reinstalling the app may help.}"
     exit 1
 fi
@@ -38,10 +50,12 @@ use_pane live
 populate_model_picker "$spool/live"
 use_pane recordings
 populate_model_picker "$spool/recordings"
+spool_open "$spool" || end_poller
 setup_benchmark "$spool"
+spool_open "$spool" || end_poller
 offer_models_window "$spool"
 
-while [ -d "$spool" ]; do
+while spool_open "$spool"; do
     if [ -n "$app_pid" ]; then
         pid_alive "$app_pid"
         app_status=$?
@@ -54,4 +68,4 @@ while [ -d "$spool" ]; do
     /bin/sleep 0.5
 done
 
-exit 0
+end_poller

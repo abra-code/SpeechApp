@@ -242,6 +242,11 @@ use_pane() {   # $1 = live | recordings | benchmark
 spool_dir_for() { printf '%s' "$SESSIONS_DIR/$1"; }
 pane_dir_for() { printf '%s' "$SESSIONS_DIR/$1/$2"; }   # $1 = window uuid, $2 = pane
 
+# A window is open while its spool has app.pid. A window's init writes it before it starts the
+# poller, and nothing else writes it, so a folder that a late mkdir -p made again after the
+# window's cancel removed the spool never passes for an open window.
+spool_open() { [ -f "$1/app.pid" ]; }   # $1 = spool
+
 # Remove the spools of an app that is gone. app.will.terminate removes Sessions when the app quits,
 # but an app that was killed leaves it behind: its first-run marker would keep the next run from
 # offering the Models window, and a batch it recorded as running would keep delete refusing that
@@ -530,7 +535,10 @@ read_catalog() {   # $1 = spool
 # A pane's own models.tsv, from the spool's: Recordings all of it, Live the rows that can stream,
 # Benchmarks the rows that transcribe files in the language of the tab's corpus - a row whose
 # languages include that language under any region, or a row that lists none of its own.
+# Returns non-zero, and makes nothing, when the spool is gone: a window closed while its poller
+# was setting it up must not get its spool back (mkdir -p would make it again).
 pane_models() {   # $1 = spool, $2 = live | recordings | benchmark
+    [ -d "$1" ] || return 1
     /bin/mkdir -p "$1/$2"
     case "$2" in
         live)
@@ -825,6 +833,8 @@ route_to_models_window() {   # $1 = pane dir
 # and removed with Sessions when the app quits.
 offer_models_window() {   # $1 = spool
     [ -s "$1/recordings/models.tsv" ] && return 0
+    # A window closed by now takes no offer and uses up none: the next window gets it.
+    spool_open "$1" || return 0
     /bin/mkdir -p "$SESSIONS_DIR" 2>/dev/null
     /bin/mkdir "$SESSIONS_DIR/models-offered" 2>/dev/null
     local _first=$?

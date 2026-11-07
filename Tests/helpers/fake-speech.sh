@@ -31,6 +31,8 @@
 #   FAKE_SPEECH_STREAM     `stream` behavior: ok (default), or gated: after engine.ready, wait for
 #                          <FAKE_SPEECH_LOG>.open before stream.started, then for <FAKE_SPEECH_LOG>.words
 #                          before the first words, so a test can look at each moment in between
+#   FAKE_SPEECH_CATALOG_REMOVES  a folder `catalog` removes before it answers (a window's spool,
+#                          for a window closed while its poller reads the catalog)
 #
 # In hang mode the process replaces itself with sleep under its own name (exec -a), so its argv
 # still starts with the SPEECH_BIN path. That is what the applet's argv check requires before it
@@ -90,6 +92,8 @@ case "$verb" in
         exit 0
         ;;
     catalog)
+        # A window closed while its poller reads the catalog: the folder goes before the answer.
+        [ -n "${FAKE_SPEECH_CATALOG_REMOVES:-}" ] && /bin/rm -rf "$FAKE_SPEECH_CATALOG_REMOVES"
         /bin/cat "${FAKE_SPEECH_CATALOG:-$fixtures/catalog.json}"
         exit 0
         ;;
