@@ -332,6 +332,25 @@ case "$fingerprint_version" in
 esac
 echo "  ${GREEN}Verify OK${RESET}: $version, $fingerprint_version, catalog readable"
 
+# Newer dependency versions, last, where nothing scrolls past them. speech's build.sh and
+# build-speech-mlx.sh build the committed versions and leave what is newer in these files; the
+# transcribe.cpp reminder reads what the last vendor step found, with no network call. What is
+# listed is what this Speech.app was built without: test it in speech with --update before a
+# release.
+for newer_file in "$BUILD_DIR/newer-packages.txt" "$BUILD_DIR/newer-packages-mlx.txt"; do
+    [ -s "$newer_file" ] || continue
+    # The speech-mlx list only when speech-mlx went into this Speech.app.
+    if [ "$newer_file" = "$BUILD_DIR/newer-packages-mlx.txt" ]; then
+        { [ "$WITH_MLX" = "yes" ] && [ -x "$MLX_SRC" ]; } || continue
+    fi
+    echo
+    echo "  ${YELLOW}Newer package versions are out ($(/usr/bin/basename "$newer_file")); this build used the committed ones:${RESET}"
+    /usr/bin/sed 's/^/  /' "$newer_file"
+done
+if [ -x "$SPEECH_REPO/tools/vendor-transcribe.sh" ]; then
+    "$SPEECH_REPO/tools/vendor-transcribe.sh" --report-upstream
+fi
+
 echo
 echo "  ${GREEN}Done.${RESET} Speech.app is ready."
 echo
