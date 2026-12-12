@@ -52,6 +52,14 @@ BEGIN {
     close_factor = 1.5
     faster_factor = 1.5
     quicker_seconds = 0.5
+    # Accuracy decides between rows whose speeds are this close: a throughput within this share of
+    # the fastest close row's, or a wait within this many seconds of the quickest. Speed figures
+    # move by about a tenth between runs of the same row on the same Mac, so a row 3% slower is not
+    # slower in any sense a user would notice, while its lower error rate is real. Measured case:
+    # Nemotron Unified int8 against Parakeet v3 int8 on FLEURS Polish, 7.33% against 7.75% WER at
+    # 3% less speed.
+    similar_share = 0.85
+    similar_seconds = 0.25
     # Two rows this close are not distinguishable on these corpora (the plan's curation rule), so
     # a much smaller model may take the pick; it has to be at least this much smaller to count.
     #
@@ -256,30 +264,74 @@ function best_in(mode, corpus, want_continuous,    key, best, cheaper) {
     return cheaper != "" ? cheaper : best
 }
 
-# The fastest row whose accuracy is still close to the best, for recordings; the quickest to show
-# text, for live. Returns "" when the best row is already that row, or when the difference is too
-# small to be worth a sentence.
-function alternative(mode, corpus, want_continuous, best,    key, pick) {
-    pick = ""
-    for (key in keys) {
-        if (key == best) continue
-        if (!eligible(mode, key, corpus, want_continuous)) continue
-        # Close enough to name: within half again the best error rate, or within one point
-        # of it, which is what keeps a 1.80% and a 2.08% row in the same conversation.
-        if ((cell_error[key] + 0) > (cell_error[best] + 0) * close_factor && \
-            (cell_error[key] + 0) > (cell_error[best] + 0) + 1) continue
-        if (cell_second[key] == "") continue
-        if (pick == "") { pick = key; continue }
-        if (mode == "live") {
-            if (cell_second[key] + 0 < cell_second[pick] + 0) pick = key
-        } else if (cell_second[key] + 0 > cell_second[pick] + 0) pick = key
-    }
-    if (pick == "") return ""
-    if (cell_second[best] == "") return pick
+# Whether a row may be named beside the best one: eligible, with a speed figure, and close enough
+# in accuracy - within half again the best error rate, or within one point of it, which is what
+# keeps a 1.80% and a 2.08% row in the same conversation.
+function close_to(mode, key, corpus, want_continuous, best) {
+    if (key == best) return 0
+    if (!eligible(mode, key, corpus, want_continuous)) return 0
+    if ((cell_error[key] + 0) > (cell_error[best] + 0) * close_factor && \
+        (cell_error[key] + 0) > (cell_error[best] + 0) + 1) return 0
+    # A missing speed is "" or a placeholder such as "-", which would compare as 0: the quickest
+    # wait of all in live.
+    if (cell_second[key] !~ /^[0-9]+(\.[0-9]+)?$/) return 0
+    return 1
+}
+
+# Whether `key` is worth naming beside `best` at all: clearly faster than it, by `faster_factor`
+# for recordings or `quicker_seconds` for live. A best row with no speed of its own lets any row
+# through. Checked on every candidate, not only on the winner: checked last, a slightly slower and
+# more accurate winner could fail it where the fastest row would have passed, and nothing would be
+# named.
+function clearly_faster(mode, key, best) {
+    if (cell_second[best] == "") return 1
     if (mode == "live")
-        return ((cell_second[best] + 0) - (cell_second[pick] + 0) >= quicker_seconds) \
-            ? pick : ""
-    return ((cell_second[pick] + 0) >= (cell_second[best] + 0) * faster_factor) ? pick : ""
+        return (cell_second[best] + 0) - (cell_second[key] + 0) >= quicker_seconds - 1e-9
+    return (cell_second[key] + 0) >= (cell_second[best] + 0) * faster_factor - 1e-9
+}
+
+# Whether `a` is faster than `b`: more throughput for recordings, a shorter wait for live.
+function faster(mode, a, b) {
+    if (mode == "live") return (cell_second[a] + 0) < (cell_second[b] + 0)
+    return (cell_second[a] + 0) > (cell_second[b] + 0)
+}
+
+# Whether `key` is as fast as `fastest` for practical purposes; see `similar_share`.
+function similar_speed(mode, key, fastest) {
+    # The allowance keeps a figure exactly at the threshold inside it: 1.45 - 1.20 is
+    # 0.25000000000000022 in floating point.
+    if (mode == "live") return (cell_second[key] + 0) - (cell_second[fastest] + 0) <= similar_seconds + 1e-9
+    return (cell_second[key] + 0) >= (cell_second[fastest] + 0) * similar_share - 1e-9
+}
+
+# The fastest row whose accuracy is still close to the best, for recordings; the quickest to show
+# text, for live. Among rows about as fast as that one, the most accurate is named instead.
+# Returns "" when the best row is already that row, or when the difference is too small to be
+# worth a sentence.
+#
+# Two passes, for the reason `best_in` gives: every row is compared with the fastest one, never
+# with the last winner, so a chain of rows each slightly slower and slightly more accurate cannot
+# walk the pick away from the fast end.
+function alternative(mode, corpus, want_continuous, best,    key, pick, fastest) {
+    fastest = ""
+    for (key in keys) {
+        if (!close_to(mode, key, corpus, want_continuous, best)) continue
+        if (!clearly_faster(mode, key, best)) continue
+        if (fastest == "" || faster(mode, key, fastest)) fastest = key
+    }
+    if (fastest == "") return ""
+    pick = fastest
+    for (key in keys) {
+        if (key == fastest) continue
+        if (!close_to(mode, key, corpus, want_continuous, best)) continue
+        if (!clearly_faster(mode, key, best)) continue
+        if (!similar_speed(mode, key, fastest)) continue
+        if ((cell_error[key] + 0) < (cell_error[pick] + 0)) pick = key
+        # An equal error rate goes to the faster row, so the answer does not depend on the order
+        # the rows arrive in.
+        else if ((cell_error[key] + 0) == (cell_error[pick] + 0) && faster(mode, key, pick)) pick = key
+    }
+    return pick
 }
 
 function claimed_rows(mode,    id, count) {

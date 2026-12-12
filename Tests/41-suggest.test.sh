@@ -79,6 +79,64 @@ picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/refe
 check "the pick is still the accurate row" "one" "$(pick_field "$picks" recordings accurate 3)"
 check "a fifth faster is not worth a sentence" "" "$(pick_field "$picks" recordings fast 3)"
 
+section "Between rows about as fast as each other, the more accurate one is named"
+
+write_models <<EOF
+one${tab}One${tab}en${tab}batch,live${tab}ggml${tab}installed${tab}1000000000
+two${tab}Two${tab}en${tab}batch,live${tab}ggml${tab}installed${tab}1000000000
+three${tab}Three${tab}en${tab}batch,live${tab}ggml${tab}installed${tab}1000000000
+EOF
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+one${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}10.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+two${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}5.00${tab}2.50${tab}100.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+three${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.60${tab}2.30${tab}90.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "a tenth slower and more accurate is the faster row named" "three" \
+    "$(pick_field "$picks" recordings fast 3)"
+
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+one${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}10.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+two${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}5.00${tab}2.50${tab}100.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+three${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.60${tab}2.30${tab}80.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "a fifth slower is slower, so the fastest row is named" "two" \
+    "$(pick_field "$picks" recordings fast 3)"
+
+# The more accurate row is not clearly faster than the accurate pick (14x against 10x), so it may
+# not be named, and that must not cost the row that is (16x).
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+one${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}10.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+two${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}5.00${tab}2.50${tab}16.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+three${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.60${tab}2.30${tab}14.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "a row not clearly faster than the pick does not displace one that is" "two" \
+    "$(pick_field "$picks" recordings fast 3)"
+
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+one${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}10.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+two${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.60${tab}2.30${tab}100.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+three${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.60${tab}2.30${tab}90.0${tab}1000000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "an equal error rate goes to the faster row" "two" "$(pick_field "$picks" recordings fast 3)"
+
+write_live <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}pace${tab}wer_pct${tab}cer_pct${tab}peak_memory_bytes${tab}load_seconds${tab}first_partial_median_s${tab}final_lag_median_s${tab}final_lag_worst_s${tab}finish_median_s${tab}trailing_words_lost${tab}rows_without_partials${tab}dropped_buffers${tab}date
+one${tab}en_us${tab}26.6.2${tab}en-US${tab}6${tab}1.00${tab}3.00${tab}1.00${tab}1000000000${tab}0.50${tab}3.00${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+two${tab}en_us${tab}26.6.2${tab}en-US${tab}6${tab}1.00${tab}4.00${tab}1.50${tab}1000000000${tab}0.50${tab}1.00${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+three${tab}en_us${tab}26.6.2${tab}en-US${tab}6${tab}1.00${tab}3.50${tab}1.20${tab}1000000000${tab}0.50${tab}1.20${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null /dev/null "$OMCTEST_WORK/live.tsv")"
+check "live: a fifth of a second later and more accurate is the quicker row named" "three" \
+    "$(pick_field "$picks" live fast 3)"
+
 section "Two rows a fraction apart: the much smaller one takes the pick"
 
 write_models <<EOF
