@@ -10,6 +10,8 @@
 #                                             from its own directory - it must sit beside it
 #   Contents/Support/speech-catalog/          the built-in model catalog, read at startup
 #   Contents/Support/speech-mlx               optional MLX helper (--without-mlx leaves it out)
+#   Contents/Support/*.bundle                 the helper's resource bundles, mlx-swift_Cmlx.bundle
+#                                             (MLX's Metal kernels) among them - it must sit beside it
 #   Contents/Support/*.LICENSE, *NOTICES*     the notices that must travel with those binaries
 #   Contents/Resources/Reference/             the published measurements and the model family
 #                                             pages, shown before this Mac has measured anything
@@ -23,8 +25,8 @@
 # Steps: (1) build speech with its own build.sh (--skip-build reuses what is already built),
 # (2) deploy the pieces above, (3) refuse to sign a bundle whose binaries lack their notices,
 # (4) thin every Mach-O to arm64, (5) deep-sign with codesign_applet.sh, (6) verify the deployed
-# tools launch and speech finds its catalog. fingerprint is never built here: its universal
-# release build comes from replay's own build.
+# tools launch, speech finds its catalog and speech-mlx completes a handshake. fingerprint is
+# never built here: its universal release build comes from replay's own build.
 #
 # Building speech runs SwiftPM, which fails under a command sandbox with an error that blames
 # Package.swift. Run this script with the sandbox off.
@@ -197,15 +199,33 @@ echo "  ${GREEN}Deployed${RESET} fingerprint"
 if [ "$WITH_MLX" = "yes" ]; then
     if [ -x "$MLX_SRC" ]; then
         [ -s "$MLX_NOTICES_SRC" ] || fail "speech-mlx is built but $MLX_NOTICES_SRC is missing - rebuild it with the speech repo's build-speech-mlx.sh"
+        [ -f "$BUILD_DIR/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ] || fail "speech-mlx is built but $BUILD_DIR/mlx-swift_Cmlx.bundle has no default.metallib - rebuild it with the speech repo's build-speech-mlx.sh"
         replace_file "$MLX_SRC" "$SUPPORT_DIR/speech-mlx"
         /bin/chmod +x "$SUPPORT_DIR/speech-mlx"
         replace_file "$MLX_NOTICES_SRC" "$SUPPORT_DIR/speech-mlx-THIRD-PARTY-NOTICES.txt"
-        echo "  ${GREEN}Deployed${RESET} speech-mlx"
+        # The resource bundles build-speech-mlx.sh puts beside the helper travel with it. Without
+        # mlx-swift_Cmlx.bundle, which holds MLX's compiled Metal kernels (default.metallib), the
+        # helper aborts at its handshake with "Failed to load the default metallib". Every bundle
+        # in the build folder rather than a list written here: the set depends on the dependency
+        # versions, as in build-speech-mlx.sh. A bundle an earlier run deployed and the build no
+        # longer produces is removed below. The Metal library is checked above, before the helper
+        # is replaced.
+        for bundle in "$BUILD_DIR"/*.bundle; do
+            [ -d "$bundle" ] || continue
+            replace_dir "$bundle" "$SUPPORT_DIR/$(/usr/bin/basename "$bundle")"
+        done
+        for bundle in "$SUPPORT_DIR"/*.bundle; do
+            [ -d "$bundle" ] || continue
+            [ -d "$BUILD_DIR/$(/usr/bin/basename "$bundle")" ] || /bin/rm -rf "$bundle"
+        done
+        echo "  ${GREEN}Deployed${RESET} speech-mlx and its resource bundles"
     else
         warn "no speech-mlx in $BUILD_DIR (build it with the speech repo's build-speech-mlx.sh); the mlx.* rows will report unavailable"
     fi
 else
     /bin/rm -f "$SUPPORT_DIR/speech-mlx" "$SUPPORT_DIR/speech-mlx-THIRD-PARTY-NOTICES.txt"
+    # Only the helper brings bundles into Contents/Support, so they go with it.
+    /bin/rm -rf "$SUPPORT_DIR"/*.bundle
 fi
 
 # Reference data: assembled in a scratch copy, then swapped in whole.
@@ -330,7 +350,36 @@ case "$fingerprint_version" in
     "fingerprint "*) ;;
     *) fail "The deployed fingerprint did not report its version (exit $fingerprint_status): $fingerprint_version" ;;
 esac
-echo "  ${GREEN}Verify OK${RESET}: $version, $fingerprint_version, catalog readable"
+mlx_verified=""
+if [ -x "$SUPPORT_DIR/speech-mlx" ]; then
+    # The helper answers a handshake before it reads a request, and that is where a missing Metal
+    # library shows: build-speech-mlx.sh checks build/speech-mlx this way, and the deployed copy
+    # needs the same check, because only the copy can be missing what travels beside it. A process
+    # with no GPU access dies inside MTLCopyAllDevices() instead, which says nothing about the
+    # bundle, so that case is a note rather than a failure, as in build-speech-mlx.sh.
+    handshake_err="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/update-speech-handshake.XXXXXX")"
+    mktemp_status=$?
+    [ "$mktemp_status" -eq 0 ] || fail "mktemp failed; the speech-mlx handshake could not be checked"
+    printf '{"op":"bye"}\n' | "$SUPPORT_DIR/speech-mlx" > /dev/null 2> "$handshake_err"
+    handshake_status=$?
+    if [ "$handshake_status" -eq 0 ]; then
+        mlx_verified=", speech-mlx handshake OK"
+    else
+        /usr/bin/grep -q 'NSRangeException' "$handshake_err"
+        range_status=$?
+        /usr/bin/grep -qE 'MTLCopyAllDevices|mlx4core5metal6Device' "$handshake_err"
+        device_status=$?
+        if [ "$range_status" -eq 0 ] && [ "$device_status" -eq 0 ]; then
+            warn "this process cannot reach the GPU, so the speech-mlx handshake could not be checked"
+        else
+            handshake_text="$(/bin/cat "$handshake_err")"
+            /bin/rm -f "$handshake_err"
+            fail "The deployed speech-mlx did not complete a handshake (exit $handshake_status): $handshake_text"
+        fi
+    fi
+    /bin/rm -f "$handshake_err"
+fi
+echo "  ${GREEN}Verify OK${RESET}: $version, $fingerprint_version, catalog readable$mlx_verified"
 
 # Newer dependency versions, last, where nothing scrolls past them. speech's build.sh and
 # build-speech-mlx.sh build the committed versions and leave what is newer in these files; the
