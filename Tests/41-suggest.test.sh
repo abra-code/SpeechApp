@@ -161,6 +161,51 @@ picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/refe
 check "a whole point is too much to trade for size" "big" \
     "$(pick_field "$picks" recordings accurate 3)"
 
+section "A much smaller row that is also clearly slower does not take the pick"
+
+# The FLEURS English case: Qwen3-ASR 4-bit (4.02% at 20x) inside the tie band of Cohere
+# Transcribe 2.0 (3.66% at 56x). Smaller, less accurate and slower is no trade.
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+big${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}50.0${tab}2000000000${tab}2026-09-08T00:00:00Z
+small${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.30${tab}2.10${tab}20.0${tab}500000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "a smaller row at under half the speed does not win" "big" \
+    "$(pick_field "$picks" recordings accurate 3)"
+
+write_reference <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}wer_pct${tab}cer_pct${tab}rtfx${tab}peak_memory_bytes${tab}date
+big${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.00${tab}2.00${tab}50.0${tab}2000000000${tab}2026-09-08T00:00:00Z
+small${tab}en_us${tab}26.6.2${tab}en-US${tab}100${tab}4.30${tab}2.10${tab}43.0${tab}500000000${tab}2026-09-08T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null "$OMCTEST_WORK/reference.tsv" /dev/null)"
+check "a smaller row within the similar-speed share still wins" "small" \
+    "$(pick_field "$picks" recordings accurate 3)"
+
+# Live: the wait for text, with its quarter-second allowance.
+write_models <<EOF
+big${tab}Big${tab}en${tab}batch,live${tab}ggml${tab}installed${tab}2000000000
+small${tab}Small${tab}en${tab}batch,live${tab}ggml${tab}installed${tab}500000000
+EOF
+write_live <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}pace${tab}wer_pct${tab}cer_pct${tab}peak_memory_bytes${tab}load_seconds${tab}first_partial_median_s${tab}final_lag_median_s${tab}final_lag_worst_s${tab}finish_median_s${tab}trailing_words_lost${tab}rows_without_partials${tab}dropped_buffers${tab}date
+big${tab}librispeech-continuous-test-clean${tab}26.6.2${tab}en-US${tab}20${tab}1.00${tab}4.00${tab}2.00${tab}2000000000${tab}0.50${tab}1.00${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+small${tab}librispeech-continuous-test-clean${tab}26.6.2${tab}en-US${tab}20${tab}1.00${tab}4.30${tab}2.10${tab}500000000${tab}0.50${tab}1.30${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null /dev/null "$OMCTEST_WORK/live.tsv")"
+check "live: a smaller row three tenths of a second slower does not win" "big" \
+    "$(pick_field "$picks" live accurate 3)"
+
+write_live <<EOF
+model${tab}corpus${tab}macos${tab}language${tab}rows${tab}pace${tab}wer_pct${tab}cer_pct${tab}peak_memory_bytes${tab}load_seconds${tab}first_partial_median_s${tab}final_lag_median_s${tab}final_lag_worst_s${tab}finish_median_s${tab}trailing_words_lost${tab}rows_without_partials${tab}dropped_buffers${tab}date
+big${tab}librispeech-continuous-test-clean${tab}26.6.2${tab}en-US${tab}20${tab}1.00${tab}4.00${tab}2.00${tab}2000000000${tab}0.50${tab}1.00${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+small${tab}librispeech-continuous-test-clean${tab}26.6.2${tab}en-US${tab}20${tab}1.00${tab}4.30${tab}2.10${tab}500000000${tab}0.50${tab}1.20${tab}1.00${tab}2.00${tab}0.10${tab}0${tab}0${tab}0${tab}2026-09-13T00:00:00Z
+EOF
+picks="$(suggest_awk en "$OMCTEST_WORK/models.tsv" /dev/null /dev/null "$OMCTEST_WORK/live.tsv")"
+check "live: a smaller row two tenths of a second slower still wins" "small" \
+    "$(pick_field "$picks" live accurate 3)"
+
 section "The pick does not drift: every row is compared with the best, not with the last winner"
 
 # Four rows, each a third of a point behind the one before and slightly smaller. Comparing each

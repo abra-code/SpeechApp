@@ -57,7 +57,8 @@ BEGIN {
     # move by about a tenth between runs of the same row on the same Mac, so a row 3% slower is not
     # slower in any sense a user would notice, while its lower error rate is real. Measured case:
     # Nemotron Unified int8 against Parakeet v3 int8 on FLEURS Polish, 7.33% against 7.75% WER at
-    # 3% less speed.
+    # 3% less speed. The same allowance decides whether a much smaller row is fast enough to take
+    # the pick from the best one (see `best_in`).
     similar_share = 0.85
     similar_seconds = 0.25
     # Two rows this close are not distinguishable on these corpora (the plan's curation rule), so
@@ -244,6 +245,12 @@ function eligible(mode, key, corpus, want_continuous) {
 # "Clearly smaller" is a share rather than any difference at all: two int8 variants of one
 # checkpoint differ by 200 KB, which is not a reason to name the less accurate one, while half the
 # download for a fifth of a point is exactly the tradeoff a quick decision wants.
+#
+# The smaller row must also be about as fast as the best one (`similar_speed`), or faster. A
+# smaller row that is clearly slower saves memory and costs both accuracy and time. Measured case:
+# FLEURS English, where Qwen3-ASR 1.7B 4-bit (4.02% at 20x, 1.6 GB) is inside the tie band of
+# Cohere Transcribe 2.0 (3.66% at 56x, 2.4 GB) and took the pick from it. Rows without a speed
+# figure are not held to this.
 function best_in(mode, corpus, want_continuous,    key, best, cheaper) {
     best = ""
     for (key in keys) {
@@ -259,6 +266,7 @@ function best_in(mode, corpus, want_continuous,    key, best, cheaper) {
         if ((cell_error[key] + 0) > (cell_error[best] + 0) * tie_share) continue
         if ((size[cell_id[key]] + 0) <= 0 || (size[cell_id[best]] + 0) <= 0) continue
         if ((size[cell_id[key]] + 0) > (size[cell_id[best]] + 0) * smaller_share) continue
+        if (has_speed(key) && has_speed(best) && !similar_speed(mode, key, best)) continue
         if (cheaper == "" || (cell_error[key] + 0) < (cell_error[cheaper] + 0)) cheaper = key
     }
     return cheaper != "" ? cheaper : best
@@ -272,11 +280,13 @@ function close_to(mode, key, corpus, want_continuous, best) {
     if (!eligible(mode, key, corpus, want_continuous)) return 0
     if ((cell_error[key] + 0) > (cell_error[best] + 0) * close_factor && \
         (cell_error[key] + 0) > (cell_error[best] + 0) + 1) return 0
-    # A missing speed is "" or a placeholder such as "-", which would compare as 0: the quickest
-    # wait of all in live.
-    if (cell_second[key] !~ /^[0-9]+(\.[0-9]+)?$/) return 0
+    if (!has_speed(key)) return 0
     return 1
 }
+
+# Whether a cell carries a speed figure. A missing speed is "" or a placeholder such as "-", which
+# would compare as 0: the quickest wait of all in live.
+function has_speed(key) { return cell_second[key] ~ /^[0-9]+(\.[0-9]+)?$/ }
 
 # Whether `key` is worth naming beside `best` at all: clearly faster than it, by `faster_factor`
 # for recordings or `quicker_seconds` for live. A best row with no speed of its own lets any row
@@ -296,12 +306,12 @@ function faster(mode, a, b) {
     return (cell_second[a] + 0) > (cell_second[b] + 0)
 }
 
-# Whether `key` is as fast as `fastest` for practical purposes; see `similar_share`.
-function similar_speed(mode, key, fastest) {
+# Whether `key` is as fast as `other` for practical purposes, or faster; see `similar_share`.
+function similar_speed(mode, key, other) {
     # The allowance keeps a figure exactly at the threshold inside it: 1.45 - 1.20 is
     # 0.25000000000000022 in floating point.
-    if (mode == "live") return (cell_second[key] + 0) - (cell_second[fastest] + 0) <= similar_seconds + 1e-9
-    return (cell_second[key] + 0) >= (cell_second[fastest] + 0) * similar_share - 1e-9
+    if (mode == "live") return (cell_second[key] + 0) - (cell_second[other] + 0) <= similar_seconds + 1e-9
+    return (cell_second[key] + 0) >= (cell_second[other] + 0) * similar_share - 1e-9
 }
 
 # The fastest row whose accuracy is still close to the best, for recordings; the quickest to show
