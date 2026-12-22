@@ -13,6 +13,31 @@ id="$(card_field "$spool" "$row" 1)"
 can_download="$(card_field "$spool" "$row" 10)"
 [ "$can_download" = 1 ] || exit 0
 
+# Room for what is still to come, plus a tenth for the files speech writes beside it, counted the
+# way Finder counts free space. No check when the catalog gives no size or the free space cannot be
+# read: speech itself then stops on a full disk, and the card says why.
+size="$(card_field "$spool" "$row" 18)"
+have="$(card_field "$spool" "$row" 19)"
+case "$have" in ''|*[!0-9]*) have=0 ;; esac
+case "$size" in
+    ''|0|*[!0-9]*) ;;
+    *)
+        remaining=$(( size > have ? size - have : 0 ))
+        need=$(( remaining + remaining / 10 ))
+        free="$(volume_free_bytes "$SPEECH_MODELS_DIR")"
+        case "$free" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "$need" -gt "$free" ]; then
+                    set_models_status "$(card_field "$spool" "$row" 3) needs about $(format_size "$need") free to download, and this Mac has $(format_size "$free") free."
+                    : > "$spool/space.refused"
+                    exit 0
+                fi
+                ;;
+        esac
+        ;;
+esac
+
 dir="$(download_dir_for "$id")"
 /bin/mkdir -p "$dir"
 mkdir_status=$?
@@ -40,5 +65,10 @@ write_state "$dir/worker.pid" "$!"
 text="Starting the download..."
 push_card "$row" "$text" 0 0
 write_state "$spool/card.$row.sig" "$text|0|0"
+# A refusal for want of room is out of date once a download starts.
+if [ -f "$spool/space.refused" ]; then
+    /bin/rm -f "$spool/space.refused"
+    set_models_status ""
+fi
 
 exit 0

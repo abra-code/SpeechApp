@@ -372,6 +372,47 @@ check "once the batch ends, Recordings offers it" "fluid.parakeet-v3@int8" "$(/u
 check_absent "and nothing is pending" "$(rec_pane)/models.pending"
 unset FAKE_SPEECH_DOWNLOAD
 
+section "A download that does not fit is refused, counting what is already on disk"
+# The stand-in reader says how much is free, the way Finder counts it.
+free_says() { printf 'function run(argv) { return "%s"; }\n' "$1" > "$OMCTEST_WORK/reader.js"; }
+SPEECH_VOLUME_READER_JS="$OMCTEST_WORK/reader.js"
+export SPEECH_VOLUME_READER_JS
+open_models_window
+tick
+free_says 500000000
+omc_trigger 2034
+omc_run speech.models.download
+check_status "a refused download exits cleanly" 0
+check "the status says what it needs and what is free" \
+    "Parakeet v3 (int8) needs about 532 MB free to download, and this Mac has 500 MB free." "$(ui_value "$MODELS_STATUS")"
+check "no download was started" "0" "$(download_lines fluid.parakeet-v3@int8)"
+check "no download directory was made" "yes" \
+    "$([ ! -d "$(download_dir fluid.parakeet-v3@int8)" ] && echo yes || echo no)"
+check "the card was not touched" "" "$(ui_value 2033)$(ui_enabled 2034)"
+# Canary: 1.14 GB in all, 300 MB of it already here, so about 929 MB more is needed.
+free_says 900000000
+omc_trigger 2074
+omc_run speech.models.download
+check "a resume counts only what is still to come" \
+    "Canary 1B v2 (Q8_0) needs about 929 MB free to download, and this Mac has 900 MB free." "$(ui_value "$MODELS_STATUS")"
+check "  and starts nothing" "0" "$(download_lines ggml.canary-1b-v2@q8_0)"
+free_says 1000000000
+omc_trigger 2074
+omc_run speech.models.download
+check "with room for it, the resume starts" "Starting the download..." "$(ui_value 2073)"
+check "  and the refusal leaves the status line" "" "$(ui_value "$MODELS_STATUS")"
+dl="$(download_dir ggml.canary-1b-v2@q8_0)"
+check "and finishes" "yes" "$(omc_wait_for "[ ! -d \"$dl\" ]" && echo yes || echo no)"
+free_says ''
+open_models_window
+tick
+omc_trigger 2034
+omc_run speech.models.download
+check "free space read by df when Finder's figure is missing: this Mac has room" "Starting the download..." "$(ui_value 2033)"
+dl="$(download_dir fluid.parakeet-v3@int8)"
+check "  and the download finishes" "yes" "$(omc_wait_for "[ ! -d \"$dl\" ]" && echo yes || echo no)"
+unset SPEECH_VOLUME_READER_JS
+
 check "no writes to undeclared view ids" "" "$(ui_unknown_writes)"
 reap_fake
 omctest_end

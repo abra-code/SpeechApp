@@ -12,6 +12,7 @@
 #                                 nothing writes nothing
 #     models.seen, loaded         the models.changed value the cards were read at; the first read
 #     pending.delete              the model a delete alert asks about
+#     space.refused               the status line says a download did not fit; cleared when one starts
 #   Downloads/<md5 of id>/        one model's download, shared by every window
 #     id, worker.pid, speech.pid, events.jsonl, stderr.log
 #     state, message              running | failed, and speech's reason. A download that finished

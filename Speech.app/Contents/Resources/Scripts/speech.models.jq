@@ -6,7 +6,8 @@
 #   L  one row, for the handlers (cards.list, without the L): 1 id, 2 title, 3 label, 4 engine,
 #      5 family, 6 role, 7 state, 8 available (1/0), 9 state text, 10 can download (1/0),
 #      11 can delete (1/0), 12 size on disk, 13 source, 14 precision, 15 params_m,
-#      16 languages, 17 modes (lists comma-joined)
+#      16 languages, 17 modes (lists comma-joined), 18 download size in bytes, 19 bytes on disk
+#      (both empty when the catalog does not say)
 #   C  one card (cards.json, without the C): section container id, card id, the card as compact
 #      ActionUI JSON
 #
@@ -128,6 +129,7 @@ def card($card):
 | ( ["L", .id, ((.label // .id) + marker), (.label // .id), .engine, .family, .role, .state,
       (.available == true | flag), state_text, (can_download | flag), (can_delete | flag),
       (if on_disk > 0 then (on_disk | bytes) else "" end), .source, .precision, .params_m,
-      ((.languages // []) | join(",")), ((.modes // []) | join(","))]
+      ((.languages // []) | join(",")), ((.modes // []) | join(",")),
+      .size_bytes, .installed_bytes]
     | map(clean) | join("\u001f") ),
   ( ["C", (section | tostring), ($card | tostring), (card($card) | tojson)] | join("\u001f") )

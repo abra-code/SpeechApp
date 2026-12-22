@@ -35,7 +35,7 @@ NL="
 # ones read here (SPEECH_BIN, SPEECH_FINGERPRINT_BIN, SPEECH_POLL_SCRIPT,
 # SPEECH_MODELS_POLL_SCRIPT, SPEECH_LIVE_STDIN_SCRIPT, SPEECH_APP_SUPPORT, SPEECH_RECORDINGS_DIR,
 # SPEECH_REFERENCE_MEASUREMENTS, SPEECH_FETCH_TOOLS_DIR, SPEECH_OPEN_BIN,
-# SPEECH_OSASCRIPT_BIN) are this applet's test hooks. SPEECH_MODELS_DIR and SPEECH_CATALOG_DIR, exported below, are the
+# SPEECH_OSASCRIPT_BIN, SPEECH_VOLUME_READER_JS) are this applet's test hooks. SPEECH_MODELS_DIR and SPEECH_CATALOG_DIR, exported below, are the
 # speech binary's own production configuration.
 SPEECH_BIN="${SPEECH_BIN:-$OMC_APP_BUNDLE_PATH/Contents/Support/speech}"
 FINGERPRINT_BIN="${SPEECH_FINGERPRINT_BIN:-$OMC_APP_BUNDLE_PATH/Contents/Support/fingerprint}"
@@ -80,6 +80,8 @@ OSASCRIPT_BIN="${SPEECH_OSASCRIPT_BIN:-/usr/bin/osascript}"
 # user expects it and can be put back. The script is a file of its own: the path goes in as an
 # argument, so no name can be read as AppleScript.
 TRASH_SCRIPT="$SCRIPTS_DIR/speech.trash.applescript"
+# Reads free space as Finder shows it (volume_free_bytes); a test points it at a stand-in.
+VOLUME_READER_JS="${SPEECH_VOLUME_READER_JS:-$SCRIPTS_DIR/volume_available_bytes.js}"
 
 # The speech binary's model store and user catalog, exported so every speech process this applet
 # starts lands in the applet's store without each call site passing --models-dir. The CLI's own
@@ -276,6 +278,29 @@ sweep_sessions() {
 
 pb_set() { "$pasteboard" "$1" set "$2"; }
 pb_get() { "$pasteboard" "$1" get 2>/dev/null; }
+
+# A size as the Models window writes one: "355 MB", "1.2 GB".
+format_size() {   # $1 = bytes
+    /usr/bin/awk -v b="$1" 'BEGIN { if (b >= 1e9) printf "%.1f GB", b / 1e9; else printf "%.0f MB", b / 1e6 }'
+}
+
+# Bytes free on the volume that holds a path, as Finder counts them: including what macOS frees on
+# demand (local Time Machine snapshots, caches), which it does as a download writes. df counts only
+# blocks empty right now; on a Mac with many local snapshots it showed 38 GB where Finder showed
+# 205 GB, and would refuse downloads that fit. The figure comes from volume_available_bytes.js,
+# run with the real osascript (it uses Foundation only: no Apple Events, no prompt); df is the
+# fallback when it cannot be read. The nearest existing folder is probed, so a path not made yet
+# still reports its volume. Empty when neither can say.
+volume_free_bytes() {   # $1 = path
+    local _p="$1"
+    while [ -n "$_p" ] && [ ! -e "$_p" ]; do _p="$(/usr/bin/dirname "$_p")"; [ "$_p" = "/" ] && break; done
+    local _bytes
+    _bytes="$(/usr/bin/osascript -l JavaScript "$VOLUME_READER_JS" "$_p" 2>/dev/null)"
+    case "$_bytes" in
+        ''|0|*[!0-9]*) /bin/df -Pk "$_p" 2>/dev/null | /usr/bin/awk 'NR == 2 && $4 ~ /^[0-9]+$/ { printf "%.0f", $4 * 1024 }' ;;
+        *)             printf '%s' "$_bytes" ;;
+    esac
+}
 
 # Open a new window for recordings: stash the paths for speech.window.init, then chain to the
 # window.

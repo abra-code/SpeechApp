@@ -180,6 +180,29 @@ check "a partial archive already here counts" \
 free="$(bench_call corpora_free_bytes)"
 free_is_number=yes
 case "$free" in ''|*[!0-9]*) free_is_number=no ;; esac
-check "df reports this volume's free space" "yes" "$free_is_number"
+check "this volume's free space is read" "yes" "$free_is_number"
+
+section "Free space is counted as Finder counts it, with df as the fallback"
+# Stand-in readers (JavaScript for Automation files, run as the app runs the real one), so the
+# checks do not depend on this Mac's disk.
+reader_says() { # <what the stand-in prints> -> volume_free_bytes with that reader
+    printf 'function run(argv) { return "%s"; }\n' "$1" > "$OMCTEST_WORK/reader.js"
+    SPEECH_VOLUME_READER_JS="$OMCTEST_WORK/reader.js" bench_call volume_free_bytes "$OMCTEST_WORK/not/yet/made"
+}
+df_free="$(/bin/df -Pk "$OMCTEST_WORK" | /usr/bin/awk 'NR == 2 { printf "%.0f", $4 * 1024 }')"
+# df's figure moves by a few KB between two calls, so "is df's" means within 100 MB of it.
+near_df() { # <bytes> -> yes | no
+    /usr/bin/awk -v a="$1" -v b="$df_free" 'BEGIN { d = a - b; if (d < 0) d = -d; print (a ~ /^[0-9]+$/ && d < 104857600) ? "yes" : "no" }'
+}
+check "Finder's figure is used"         "123456789" "$(reader_says 123456789)"
+check "no figure falls back to df"      "yes" "$(near_df "$(reader_says '')")"
+check "  and so does 0"                 "yes" "$(near_df "$(reader_says 0)")"
+check "  and anything not a number"     "yes" "$(near_df "$(reader_says 12a)")"
+check "the corpora use the same reader" "123456789" \
+    "$(printf 'function run(argv) { return "123456789"; }\n' > "$OMCTEST_WORK/reader.js"; SPEECH_VOLUME_READER_JS="$OMCTEST_WORK/reader.js" bench_call corpora_free_bytes)"
+real_free="$(bench_call volume_free_bytes "$OMCTEST_WORK")"
+check "the real reader gives a number"  "1" "$(printf '%s\n' "$real_free" | /usr/bin/grep -c -x '[0-9][0-9]*')"
+check "  no smaller than df's"          "yes" \
+    "$([ "$real_free" -ge $(( df_free - 104857600 )) ] 2>/dev/null && echo yes || echo no)"
 
 omctest_end

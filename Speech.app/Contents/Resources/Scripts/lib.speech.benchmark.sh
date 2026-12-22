@@ -95,11 +95,6 @@ corpora_signature() {
     printf '%s%s' "$_marks" "$_downloading"
 }
 
-# A size as the Models window writes one: "355 MB", "1.2 GB".
-format_size() {   # $1 = bytes
-    /usr/bin/awk -v b="$1" 'BEGIN { if (b >= 1e9) printf "%.1f GB", b / 1e9; else printf "%.0f MB", b / 1e6 }'
-}
-
 # --- downloading a corpus ------------------------------------------------------------------------
 # Download runs speech's own fetch tool for the corpus (column 8 of corpora.tsv) under a detached
 # worker, speech.corpus.download.worker.sh, with SPEECH_CORPUS_DIR set to the Corpora directory, so
@@ -145,10 +140,11 @@ corpus_download_failure() {   # $1 = corpus id
     read_state "$_dir/message"
 }
 
-# Bytes free on the volume that holds the Corpora directory; empty when df cannot say.
+# Bytes free on the volume that holds the Corpora directory, as Finder counts them; empty when
+# that cannot be read.
 corpora_free_bytes() {
     /bin/mkdir -p "$CORPORA_DIR" 2>/dev/null
-    /bin/df -Pk "$CORPORA_DIR" 2>/dev/null | /usr/bin/awk 'NR == 2 && $4 ~ /^[0-9]+$/ { printf "%.0f", $4 * 1024 }'
+    volume_free_bytes "$CORPORA_DIR"
 }
 
 # Why a corpus cannot be downloaded now; empty when it can. The archive and its unpacked audio are on
