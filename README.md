@@ -9,6 +9,15 @@ Speech is an OMC/ActionUI shell applet around the [`speech`](https://github.com/
 Built with **OMC** engine - [github.com/abra-code/OMC](https://github.com/abra-code/OMC/)  
 UI rendered by **ActionUI** - [github.com/abra-code/ActionUI](https://github.com/abra-code/ActionUI/)
 
+**[See how Speech works - an interactive presentation](https://abracode.com/Projects/Speech/)**
+
+<a href="https://abracode.com/Projects/Speech/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://abracode.com/Projects/Speech/images/poster-dark.png">
+    <img src="https://abracode.com/Projects/Speech/images/poster-light.png" alt="Speech at a glance">
+  </picture>
+</a>
+
 ## Features
 
 - **Live** - transcribes the microphone as you speak. The words still being spoken are shown as a draft and settle as each sentence ends. Stop keeps the transcript; export it or copy it.
@@ -35,7 +44,7 @@ In the model pickers and the Models window, a downloaded model's name ends with 
 | Mark | Engine | Runs on | Models |
 | --- | --- | --- | --- |
 | - | Apple Speech (SpeechAnalyzer) | Neural Engine, part of macOS 26 | Apple's long-form transcriber and its dictation engine |
-| [F] | FluidAudio | Core ML on the Neural Engine | Parakeet, Parakeet Unified, Nemotron, Canary |
+| [F] | FluidAudio | Core ML on the Neural Engine | Parakeet, Parakeet Unified, Nemotron |
 | [G] | transcribe.cpp | ggml on the GPU | Whisper, Parakeet, Parakeet Unified, Canary, Qwen3-ASR, Granite Speech, Nemotron |
 | [M] | MLX | MLX on the GPU | Parakeet, Whisper, Qwen3-ASR |
 
